@@ -542,7 +542,7 @@ document.addEventListener('input',e=>{
  if(HF.includes(id))S.h[id]=e.target.value;
  else if(IN.includes(id))S.v[id]=e.target.value;
  else if(id==='guide')S.g=e.target.value;
- else if(id==='posTel'||id==='posEtc'){showApply();return}
+ else if(id==='posTel'||id==='posEtc'){showApply();if(SR){SR.applied=false;$('applyBtn').textContent='표에 반영'}return}
  else return;
  paint();persist();if(HF.includes(id))header();
  if((id==='year'||id==='month')&&SF.length){clearTimeout(rt);rt=setTimeout(runSettle,700)}
@@ -551,7 +551,7 @@ let rt;
 const ins=()=>[...document.querySelectorAll('.info input,td.v input')];
 document.addEventListener('focusin',e=>{if(IN.includes(e.target.id)){const n=num(S.v[e.target.id]);e.target.value=n?String(n):'';e.target.select?.()}});
 document.addEventListener('focusout',e=>{if(IN.includes(e.target.id)){const raw=e.target.value.trim(),n=num(raw);S.v[e.target.id]=raw===''?'':n;e.target.value=raw===''?'':won(n);paint();persist()}
- if(e.target.id==='posTel'||e.target.id==='posEtc'){const n=num(e.target.value);e.target.value=n?won(n):''}});
+ if(e.target.id==='posTel'||e.target.id==='posEtc'){const n=num(e.target.value);e.target.value=n?won(n):'';if(settleReady())applySettle(true)}});
 document.addEventListener('keydown',e=>{if(e.key==='Enter'&&e.target.matches('.info input,td.v input')){e.preventDefault();const a=ins(),i=a.indexOf(e.target);(a[i+1]||$('guide')).focus()}});
 
 /* ---------- 지도내용 자동 초안 ---------- */
@@ -647,6 +647,8 @@ Promise.all([use('db'),use('user')]).then(async([db,u])=>{
 }).catch(()=>{});
 
 $('save').onclick=async()=>{
+ if(SF.some(f=>f.locked)&&!twice('saveLocked','배민 정산내역은 비밀번호 확인 전이라 표에 빠져 있습니다. 그대로 저장하려면 한 번 더 누르세요'))return;
+ if(settleReady())applySettle(true);
  const b=$('save');b.disabled=true;b.textContent='만드는 중…';
  const h=S.h,yy=String(h.year||'').slice(-2),mm=h.month?String(h.month).padStart(2,'0'):'';
  const name=`손익계산표_${(h.store||'매장').replace(/[\\/:*?"<>|]/g,'')}점${yy||mm?'_'+yy+mm:''}.xlsx`;
@@ -689,7 +691,7 @@ $('file').onchange=async e=>{
 /* ---------- 배달앱 정산내역 ---------- */
 let SF=[],SR=null;
 const APPN={baemin:'배민',yogiyo:'요기요',coupang:'쿠팡이츠',ddangyo:'땡겨요'};
-function resetSettle(){SF=[];SR=null;$('chips').innerHTML='';$('res').hidden=true;$('posBox').hidden=true;pwMsg('');$('posTel').value='';$('posEtc').value=''}
+function resetSettle(){SF=[];SR=null;$('applyBtn').textContent='표에 반영';$('chips').innerHTML='';$('res').hidden=true;$('posBox').hidden=true;pwMsg('');$('posTel').value='';$('posEtc').value=''}
 function pwMsg(t,c){const m=$('pwMsg');m.textContent=t;m.className='pwmsg'+(c?' '+c:'')}
 $('upl').onclick=()=>$('sfile').click();
 $('sfile').onchange=e=>{addFiles([...e.target.files]);e.target.value=''};
@@ -743,6 +745,8 @@ async function decrypt(u,pw){
 }
 function rowsOf(X,ws){if(!ws||!ws['!ref'])return[];const e=X.utils.decode_range(ws['!ref']).e;return X.utils.sheet_to_json(ws,{header:1,raw:true,defval:null,blankrows:true,range:{s:{r:0,c:0},e}})}
 const nv=x=>typeof x==='number'?x:num(x);
+// 연도·월이 비었을 때 정산내역 날짜로 알아내려고, 파서가 지나간 날짜를 월별로 센다
+let YM=null;const ymc=d=>{if(YM&&d&&!d.span){const k=d.y*100+d.m;YM[k]=(YM[k]||0)+1}};
 function dt(x){
  if(x==null||x==='')return null;
  if(typeof x==='number'&&x>20000&&x<80000){const d=new Date(Math.round((x-25569)*864e5));return{y:d.getUTCFullYear(),m:d.getUTCMonth()+1,d:d.getUTCDate()}}
@@ -771,7 +775,7 @@ const P={
   if(cP==null||cA==null||cC==null)throw new Error('cols');
   for(let i=h+1;i<R.length;i++){const row=R[i];if(!row)continue;const d=dt(row[cP]);if(!d)continue;
    if(d.span){if((d.span[0].y===Y&&d.span[0].m===M)||(d.span[1].y===Y&&d.span[1].m===M))a.span++;continue}
-   if(d.y!==Y||d.m!==M)continue;
+   ymc(d);if(d.y!==Y||d.m!==M)continue;
    const sig=JSON.stringify(row);if(seen.has(sig)){a.dup++;continue}seen.add(sig);
    const o=nv(row[cA]),st=nv(row[cC]);a.o+=o;a.s+=st;a.f+=o-st;a.n++;a.days.add(d.d);
    // 가게배달(땡배달이용료 0)의 배달비 = 자체배달 배달팁 → 배달료 수입으로 따로
@@ -786,7 +790,7 @@ const P={
   const g=(row,c)=>c!=null?nv(row[c]):0;
   for(let i=5;i<R.length;i++){const row=R[i];if(!row)continue;const d=dt(row[cP]);if(!d)continue;
    if(d.span){if((d.span[0].y===Y&&d.span[0].m===M)||(d.span[1].y===Y&&d.span[1].m===M))a.span++;continue}
-   if(d.y!==Y||d.m!==M)continue;
+   ymc(d);if(d.y!==Y||d.m!==M)continue;
    const sig=JSON.stringify(row);if(seen.has(sig)){a.dup++;continue}seen.add(sig);
    const pay=g(row,cPay),meet=g(row,cMeet),tip=g(row,cTipD)+g(row,cTipM),dep=g(row,cDep);
    // 만나서결제(현장 현금) = 주문금액+배달팁. 입금액에 안 잡히므로 수수료 계산에서 뺀다
@@ -801,22 +805,26 @@ const P={
  },
  coupang(X,wb,Y,M,a,seen){
   const R=rowsOf(X,wb.Sheets[wb.SheetNames[0]]);
-  for(let i=3;i<R.length;i++){const row=R[i];if(!row)continue;const d=dt(row[0]);if(!d||d.span||d.y!==Y||d.m!==M)continue;
+  for(let i=3;i<R.length;i++){const row=R[i];if(!row)continue;const d=dt(row[0]);if(!d||d.span)continue;ymc(d);if(d.y!==Y||d.m!==M)continue;
    const sig=JSON.stringify(row);if(seen.has(sig)){a.dup++;continue}seen.add(sig);
    const o=nv(row[9]),s=nv(row[45]);a.o+=o;a.s+=s;a.f+=o-s;a.n++;a.days.add(d.d);a.cust+=nv(row[24])}
  }
 };
 async function runSettle(){
- const yr=num(S.h.year),Y=yr?(yr<100?2000+yr:yr):0,M=num(S.h.month);
- if(!Y||!M||M>12){renderChips();toast('기본 정보의 연도와 월을 먼저 넣어 주세요. 그 달 기준으로 정산내역을 거릅니다');$('year').focus();return}
  let X;try{X=await sjs()}catch(e){toast('엑셀 읽기 도구를 불러오지 못했습니다. 인터넷 연결을 확인해 주세요');return}
+ $('upl').disabled=true;$('upl').textContent='읽는 중…';
+ try{await settle(X)}
+ catch(e){SF.forEach(f=>{if(!f.app&&!f.err)f.err='읽기 실패'});renderChips();toast('정산내역을 읽다가 문제가 생겼습니다. 파일을 빼고 다시 올려 주세요')}
+ finally{YM=null;SF.forEach(f=>{f.data=null;f.wb=null});$('upl').disabled=false;$('upl').textContent='정산내역 올리기'}
+}
+async function settle(X){
  const pw=$('bpw').value;
  const agg={},seen={baemin:new Set(),coupang:new Set(),ddangyo:new Set()};
- const A=k=>agg[k]||(agg[k]={o:0,s:0,f:0,cash:0,tip:0,cust:0,n:0,dup:0,span:0,days:new Set(),files:[]});
- $('upl').disabled=true;$('upl').textContent='읽는 중…';
+ const blank=()=>({o:0,s:0,f:0,cash:0,tip:0,cust:0,n:0,dup:0,span:0,days:new Set(),files:[]});
+ const A=k=>agg[k]||(agg[k]=blank());
  // 1단계: 암호 걸린 배민 엑셀이 있으면 비밀번호부터 확인
  const enc=[];
- for(const f of SF){f.err='';f.app='';f.data=new Uint8Array(f.buf);f.locked=false;
+ for(const f of SF){f.err='';f.app='';f.wb=null;f.data=new Uint8Array(f.buf);f.locked=false;
   try{if(isOLE(f.data)&&X.CFB.find(X.CFB.read(f.data,{type:'array'}),'EncryptionInfo'))enc.push(f)}catch(e){}}
  let pwState='none';
  if(enc.length){
@@ -827,24 +835,43 @@ async function runSettle(){
  }
  if(pwState==='ok'){pwMsg(`✓ 배민 엑셀 비번이 일치합니다 (${enc.length}개 파일)`,'ok');toast('배민 엑셀 비번이 일치합니다. 정산내역을 읽습니다')}
  else if(pwState==='bad'){pwMsg('✗ 배민 엑셀 비번이 일치하지 않습니다. 다시 입력한 뒤 [비번 확인]을 눌러 주세요','err');$('bpw').focus();$('bpw').select()}
- else if(pwState==='need'){pwMsg('배민 엑셀에 암호가 걸려 있습니다. 비밀번호를 넣고 [비번 확인]을 눌러 주세요','err');$('bpw').focus()}
+ else if(pwState==='need'){pwMsg('배민 엑셀에 암호가 걸려 있습니다. 비밀번호를 넣고 [비번 확인]을 누르면 배민까지 넣어 표를 다시 채웁니다','err');$('bpw').focus()}
  else if(!enc.length)pwMsg('');
+ const locked=SF.some(f=>f.locked);
+ const book=f=>f.wb||(f.wb=X.read(f.data,{type:'array'}));
+ // 연도·월이 비어 있으면 정산내역에 가장 많이 나오는 달로 채운다
+ const yr=num(S.h.year);let Y=yr?(yr<100?2000+yr:yr):0,M=num(S.h.month),autoYM=false;
+ if(!Y||!M||M>12){
+  YM={};
+  for(const f of SF){if(f.locked)continue;try{const wb=book(f),app=detect(X,wb);if(P[app]&&app!=='yogiyo')P[app](X,wb,0,0,blank(),new Set())}catch(e){}}
+  const best=Object.entries(YM).sort((p,q)=>q[1]-p[1])[0];YM=null;
+  if(!best){
+   SF.forEach(f=>{if(!f.err)f.err='연도·월 입력 필요'});renderChips();
+   if(!locked){toast('기본 정보의 연도와 월을 넣어 주세요. 넣으면 바로 읽어서 표에 채웁니다');$(num(S.h.year)?'month':'year').focus()}
+   return}
+  Y=Math.floor(+best[0]/100);M=+best[0]%100;autoYM=true;
+  S.h.year=String(Y).slice(-2);S.h.month=String(M);$('year').value=S.h.year;$('month').value=S.h.month;
+  paint();persist();header();
+ }
  // 2단계: 정산내역 읽기
  for(const f of SF){
   if(f.locked)continue;
   try{
-   const wb=X.read(f.data,{type:'array'});
+   const wb=book(f);
    const app=detect(X,wb);if(app==='unknown'){f.err='정산내역 아님';continue}
    f.app=app;const a=A(app);a.files.push(f.name);P[app](X,wb,Y,M,a,seen[app]);
   }catch(e){f.err=e.message==='cols'?'양식이 다름':/password/i.test(e.message||'')?'암호 걸린 xls · 풀고 올려 주세요':'읽기 실패'}
-  finally{f.data=null}
  }
- $('upl').disabled=false;$('upl').textContent='정산내역 올리기';
  renderChips();
  SR={Y,M,agg};renderRes();
+ const pre=autoYM?`정산내역 날짜로 ${String(Y).slice(-2)}년 ${M}월을 넣었습니다. `:'';
+ if(!Object.keys(agg).length){if(autoYM)toast(pre.trim());return}
+ if(!SR.to){toast(`${pre}${M}월 자료가 없습니다. 기본 정보의 연도·월을 확인해 주세요`);return}
+ // 읽자마자 표에 채운다 (배민 비번 확인 전이면 배민만 빼고 먼저 채우고, 확인되면 다시 채움)
+ applySettle(true,pre+(locked?'배민은 비밀번호 확인 전이라 빼고 ':''));
 }
 function renderChips(){
- $('chips').innerHTML=SF.map((f,i)=>`<li class="${f.err?'err':''}"><span>${esc(f.name)}</span><em>${esc(f.err||APPN[f.app]||'대기')}</em><button type="button" data-i="${i}" aria-label="${esc(f.name)} 빼기">✕</button></li>`).join('');
+ $('chips').innerHTML=SF.map((f,i)=>`<li class="${f.err?'err':''}"><span>${esc(f.name)}</span><em>${esc(f.err||APPN[f.app]||'읽기 전')}</em><button type="button" data-i="${i}" aria-label="${esc(f.name)} 빼기">✕</button></li>`).join('');
 }
 function missing(days,Y,M){const last=new Date(Y,M,0).getDate(),miss=[];for(let d=1;d<=last;d++)if(!days.has(d))miss.push(d);if(!miss.length)return '';
  const rg=[];let s=miss[0],p=s;for(const d of miss.slice(1).concat([null])){if(d===p+1){p=d;continue}rg.push(s===p?`${M}/${s}`:`${M}/${s}~${M}/${p}`);s=p=d}return rg.join(', ')}
@@ -873,15 +900,17 @@ function renderRes(){
 }
 const line=(h,o,s,f,c)=>`<li class="${c}"><div class="an">${h}</div><dl><div><dt>매출</dt><dd>${won(o)}</dd></div><div><dt>정산액</dt><dd>${won(s)}</dd></div><div><dt>수수료 ${o?pc(f/o):''}</dt><dd>${won(f)}</dd></div></dl></li>`;
 function showApply(){if(!SR)return;$('apO').textContent=won(SR.to-SR.tt+num($('posTel').value)+num($('posEtc').value));$('apF').textContent=won(SR.tf);$('apT').textContent=won(SR.tt);$('apTw').hidden=!SR.tt}
-$('applyBtn').onclick=()=>{
+function applySettle(auto,pre){
  if(!SR)return;const o=SR.to-SR.tt+num($('posTel').value)+num($('posEtc').value);
  S.v.E5=o;S.v.E27=Math.round(SR.tf);if(SR.tt)S.v.E8=Math.round(SR.tt);
  const setDays=SR.open&&!num(S.h.days);if(setDays)S.h.days=String(SR.open);
- fill();commit();
+ fill();commit();SR.applied=true;$('applyBtn').textContent='✓ 표에 반영됨 · 다시 반영';
  ['E5','E27'].concat(SR.tt?['E8']:[]).forEach(c=>{const el=$(c);el.classList.remove('flash');void el.offsetWidth;el.classList.add('flash')});
- $('E5').scrollIntoView({block:'center',behavior:matchMedia('(prefers-reduced-motion:reduce)').matches?'auto':'smooth'});
- toast((SR.tt?'총매출·배달료 수입·어플이용 수수료':'총매출·어플이용 수수료')+' 칸을 채웠습니다'+(setDays?` (영업일수 ${SR.open}일)`:''));
-};
+ if(!auto)$('E5').scrollIntoView({block:'center',behavior:matchMedia('(prefers-reduced-motion:reduce)').matches?'auto':'smooth'});
+ toast((pre||'')+(SR.tt?'총매출·배달료 수입·어플이용 수수료':'총매출·어플이용 수수료')+' 칸을 채웠습니다'+(setDays?` (영업일수 ${SR.open}일)`:''));
+}
+$('applyBtn').onclick=()=>applySettle(false);
+const settleReady=()=>SR&&SR.to&&!SR.applied;
 
 /* ---------- AI 초안 (Claude 안에서 열었을 때만) ---------- */
 $('ai').onclick=async()=>{
