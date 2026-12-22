@@ -274,6 +274,7 @@ body.hasver #toast{bottom:calc(138px + env(safe-area-inset-bottom))}
   <input type="file" id="file" accept=".xlsx" hidden>
  </div>
 </aside>
+<div class="iossheet" id="updSheet" hidden><div class="card"><b id="updTit">새 화면이 준비됐습니다</b><p id="updNote"></p><p class="hint">입력 중인 내용과 기록은 그대로 유지됩니다.</p><div class="row"><button class="btn" id="updNo" type="button">나중에</button><button class="btn pri" id="updGo" type="button">지금 적용</button></div></div></div>
 <div class="iossheet" id="iosSheet" hidden><div class="card"><b>엑셀 파일이 준비됐습니다</b><p id="iosName"></p><p class="hint">아래 버튼 → <b>'파일에 저장'</b> 또는 카카오톡 등으로 보내세요.</p><div class="row"><button class="btn" id="iosNo" type="button">닫기</button><button class="btn pri" id="iosGo" type="button">저장 · 보내기</button></div></div></div>
 <div id="toast" role="status"></div>
 
@@ -383,12 +384,33 @@ if(window.PnlApp&&PnlApp.info){(()=>{
   txt.innerHTML=now+'<span class="ln">최신 버전 '+fmt(la.versionName||cur.apk,Math.max(lw.version||0,cur.web))+(isNew?' · 새 버전 있음':' ✓')+'</span>';
   btn.textContent=isNew?'업데이트':'업데이트 확인';
  };
- const load=async()=>{last=Date.now();
+ // 켜거나 다시 돌아올 때 새 버전이 있으면 바로 알림
+ //  · 아직 안 받은 새 버전 → 앱이 받아서 '새 화면 업데이트' / '새 앱 버전' 창을 띄움 (이 화면에서 버전마다 한 번)
+ //  · 받아 두고 적용 안 한 화면('다음 실행 때') → 다시 돌아왔을 때 '새 화면이 준비됐습니다' 창
+ let first=true,lastAsk=0;const told={};
+ const ask=()=>{lastAsk=Date.now();PnlApp.checkUpdate()};
+ const ready=(v,note)=>{$('updTit').textContent='새 화면이 준비됐습니다 (v'+v+')';$('updNote').textContent=note||'';$('updSheet').hidden=false};
+ $('updNo').onclick=()=>{$('updSheet').hidden=true};
+ $('updGo').onclick=()=>{try{commit()}catch(e){}location.reload()};
+ const auto=m=>{
+  const f=first;first=false;if(!m)return;
+  let now;try{now=JSON.parse(PnlApp.info())}catch(e){return}
+  const la=m.apk||{},lw=m.web||{};
+  if(now.web>cur.web){   // 새 화면을 이미 받아 둠
+   if(f)lastAsk=Date.now();   // 방금 앱이 받아서 창을 띄운 경우
+   else if(!told['r'+now.web]&&Date.now()-lastAsk>60000){told['r'+now.web]=1;ready(now.web,lw.version===now.web?lw.note:'')}
+   return}
+  const wNew=(lw.version||0)>now.web&&now.apkCode>=(lw.minApk||0),aNew=(la.versionCode||0)>now.apkCode;
+  const k=(wNew?'w'+lw.version:'')+(aNew?'a'+la.versionCode:'');
+  if(k&&!told[k]){told[k]=1;ask()}
+ };
+ const load=async()=>{last=Date.now();let m=null;
   try{const ac=new AbortController(),t=setTimeout(()=>ac.abort(),8000);
    const r=await fetch(UPD+'?t='+Date.now(),{cache:'no-store',signal:ac.signal});clearTimeout(t);
-   if(!r.ok)throw 0;show(await r.json())}catch(e){show(null)}};
- btn.onclick=()=>{toast('업데이트를 확인하는 중…');PnlApp.checkUpdate();setTimeout(load,6000)};
- document.addEventListener('visibilitychange',()=>{if(!document.hidden&&Date.now()-last>10*60*1000)load()});
+   if(!r.ok)throw 0;m=await r.json()}catch(e){}
+  show(m);auto(m)};
+ btn.onclick=()=>{toast('업데이트를 확인하는 중…');ask();setTimeout(load,6000)};
+ document.addEventListener('visibilitychange',()=>{if(!document.hidden&&Date.now()-last>60*1000)load()});
  load();
 })()}
 // 아이폰·아이패드: 저장 대신 공유 창(파일에 저장 · 카카오톡 등)으로 내보내기
